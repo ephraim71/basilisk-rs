@@ -49,7 +49,8 @@ impl AlbedoConfig {
 }
 
 /// Port of Basilisk's `albedo`, average or lookup-table model. The planet input is
-/// optional: unconnected means the planet sits at the origin with no rotation.
+/// required, as in Basilisk, where a planet can only be added with its state
+/// message: the grid is placed and rotated from it every step.
 pub struct Albedo {
     pub config: AlbedoConfig,
     pub input_state_msg: Input<SpacecraftStateMsg>,
@@ -64,8 +65,10 @@ pub struct Albedo {
 impl Module for Albedo {
     fn init(&mut self) {
         assert!(
-            self.input_state_msg.is_connected() && self.input_sun_msg.is_connected(),
-            "albedo {}: state and sun inputs must be connected",
+            self.input_state_msg.is_connected()
+                && self.input_sun_msg.is_connected()
+                && self.input_planet_msg.is_connected(),
+            "albedo {}: state, sun and planet inputs must be connected",
             self.config.name
         );
         assert_eq!(
@@ -95,11 +98,7 @@ impl Module for Albedo {
     fn update(&mut self, _context: &SimulationContext) {
         let state = self.input_state_msg.read();
         let sun = self.input_sun_msg.read();
-        let planet = if self.input_planet_msg.is_connected() {
-            self.input_planet_msg.read()
-        } else {
-            PlanetStateMsg::default()
-        };
+        let planet = self.input_planet_msg.read();
 
         let fixed_to_inertial = planet
             .orientation
@@ -583,6 +582,17 @@ mod tests {
     #[should_panic(expected = "must be connected")]
     fn unconnected_inputs_are_rejected() {
         Albedo::new(AlbedoConfig::earth("albedo", instruments())).init();
+    }
+
+    #[test]
+    #[should_panic(expected = "planet inputs must be connected")]
+    fn unconnected_planet_is_rejected() {
+        let mut albedo = Albedo::new(AlbedoConfig::earth("albedo", instruments()));
+        let state = Output::new(SpacecraftStateMsg::default());
+        let sun = Output::new(SunEphemerisMsg::default());
+        albedo.input_state_msg.connect(state.slot());
+        albedo.input_sun_msg.connect(sun.slot());
+        albedo.init();
     }
 
     #[test]

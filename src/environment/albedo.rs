@@ -84,7 +84,8 @@ impl AlbedoConfig {
 }
 
 /// Port of Basilisk's `albedo`, average or lookup-table model. The planet input is
-/// optional: unconnected means the planet sits at the origin with no rotation.
+/// required, as in Basilisk, where a planet can only be added with its state
+/// message: the grid is placed and rotated from it every step.
 /// The inputs of [`AlbedoConfig::other_planets`] must be connected.
 pub struct Albedo {
     pub config: AlbedoConfig,
@@ -101,8 +102,10 @@ pub struct Albedo {
 impl Module for Albedo {
     fn init(&mut self) {
         assert!(
-            self.input_state_msg.is_connected() && self.input_sun_msg.is_connected(),
-            "albedo {}: state and sun inputs must be connected",
+            self.input_state_msg.is_connected()
+                && self.input_sun_msg.is_connected()
+                && self.input_planet_msg.is_connected(),
+            "albedo {}: state, sun and planet inputs must be connected",
             self.config.name
         );
         assert_eq!(
@@ -145,11 +148,7 @@ impl Module for Albedo {
     fn update(&mut self, _context: &SimulationContext) {
         let state = self.input_state_msg.read();
         let sun = self.input_sun_msg.read();
-        let planet = if self.input_planet_msg.is_connected() {
-            self.input_planet_msg.read()
-        } else {
-            PlanetStateMsg::default()
-        };
+        let planet = self.input_planet_msg.read();
         let planets =
             std::iter::once(planet).chain(self.input_other_planet_msgs.iter().map(Input::read));
         let body_to_inertial = state.body_to_inertial();
@@ -792,6 +791,17 @@ mod tests {
     /// default `fov_default` (90 deg) and `nHat_B_default` (`+x`), which are
     /// fixed here.
     #[test]
+    #[should_panic(expected = "planet inputs must be connected")]
+    fn unconnected_planet_is_rejected() {
+        let mut albedo = Albedo::new(AlbedoConfig::earth("albedo", instruments()));
+        let state = Output::new(SpacecraftStateMsg::default());
+        let sun = Output::new(SunEphemerisMsg::default());
+        albedo.input_state_msg.connect(state.slot());
+        albedo.input_sun_msg.connect(sun.slot());
+        albedo.init();
+    }
+
+    #[test]
     fn invalid_instrument_falls_back_to_basilisk_defaults() {
         let mut case = earth(None, false);
         case.config.instruments = vec![AlbedoInstrument {
@@ -1105,8 +1115,10 @@ mod tests {
         let mut albedo = Albedo::new(config);
         let state = Output::new(SpacecraftStateMsg::default());
         let sun = Output::new(SunEphemerisMsg::default());
+        let planet = Output::new(PlanetStateMsg::default());
         albedo.input_state_msg.connect(state.slot());
         albedo.input_sun_msg.connect(sun.slot());
+        albedo.input_planet_msg.connect(planet.slot());
         albedo.init();
     }
 

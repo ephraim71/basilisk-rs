@@ -111,6 +111,8 @@ pub struct HingedRigidBodyStateEffector {
     /// Effectors attached to the panel. They see the panel frame with its origin at
     /// the hinge, and return an inertial force and a torque about the hinge in panel axes.
     pub dynamic_effectors: Vec<Box<dyn DynamicEffector>>,
+    /// Time of the current derivative evaluation, for the attached effectors.
+    stage_nanos: u64,
     kinematic: HingedRigidBodyKinematics,
     back_sub: RefCell<HingedRigidBodyBackSubTerms>,
 }
@@ -147,6 +149,7 @@ impl HingedRigidBodyStateEffector {
             theta_ref_rad,
             theta_dot_ref_radps,
             dynamic_effectors: Vec::new(),
+            stage_nanos: 0,
             kinematic: HingedRigidBodyKinematics::default(),
             back_sub: RefCell::new(HingedRigidBodyBackSubTerms::default()),
         };
@@ -194,7 +197,7 @@ impl HingedRigidBodyStateEffector {
         self.dynamic_effectors.iter().fold(
             (Vector3::zeros(), Vector3::zeros()),
             |(force, torque), effector| {
-                let output = effector.compute_output(&hinge_state);
+                let output = effector.compute_output_at(&hinge_state, self.stage_nanos);
                 (
                     force + inertial_to_body.transform_vector(&output.force_inertial_n),
                     torque + panel_to_body * output.torque_body_nm,
@@ -252,6 +255,15 @@ impl StateEffector for HingedRigidBodyStateEffector {
         self.update_commanded_values();
         for effector in &mut self.dynamic_effectors {
             effector.pre_integration(current_sim_nanos, dt_seconds);
+        }
+    }
+
+    /// Hands the stage time to the attached effectors, as the spacecraft does
+    /// to its own.
+    fn begin_stage(&mut self, stage_nanos: u64) {
+        self.stage_nanos = stage_nanos;
+        for effector in &mut self.dynamic_effectors {
+            effector.begin_stage(stage_nanos);
         }
     }
 
@@ -565,6 +577,7 @@ fn panel_frame_state(
             + body_to_inertial.transform_vector(&velocity_body_mps),
         sigma_bn: quaternion_to_mrp(panel_to_inertial),
         omega_radps: kinematics.dcm_panel_body * omega_sn_body,
+        ..Default::default()
     }
 }
 

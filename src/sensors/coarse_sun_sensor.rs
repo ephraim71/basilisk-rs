@@ -100,6 +100,11 @@ pub struct CoarseSunSensor {
     pub input_state_msg: Input<SpacecraftStateMsg>,
     pub input_sun_msg: Input<SunEphemerisMsg>,
     pub input_eclipse_msg: Input<EclipseMsg>,
+    /// Upstream `albedoInMsg` (optional): the planetary albedo at the sensor,
+    /// for example one of [`Albedo`](crate::environment::albedo::Albedo)'s
+    /// outputs. Its `albedo_at_instrument`, when positive, is added to the
+    /// true value whether or not the Sun is in the field of view, before the
+    /// sensor errors and the scale factor, as upstream adds `albedoValue`.
     pub input_albedo_msg: Input<AlbedoMsg>,
     pub output_sun_sensor_msg: Output<SunSensorMsg>,
     noise_model: GaussMarkov,
@@ -157,7 +162,6 @@ impl Module for CoarseSunSensor {
         let state = self.read_state_input_message();
         let sun = self.read_sun_input_message();
         let eclipse = self.read_eclipse_input_message();
-
         let albedo = self.input_albedo_msg.read().albedo_at_instrument;
 
         let measurement = self.compute_measurement(&state, &sun, &eclipse, albedo);
@@ -326,6 +330,7 @@ mod tests {
             velocity_mps: Vector3::zeros(),
             sigma_bn: Vector3::zeros(),
             omega_radps: Vector3::zeros(),
+            ..Default::default()
         }
     }
 
@@ -574,6 +579,35 @@ mod tests {
         config.min_output = 2.0;
         config.max_output = 1.0;
         let _ = CoarseSunSensor::new(config);
+    }
+
+    /// Upstream `test_coarseSunSensor.py`'s `"albedo"` case (90 deg field of
+    /// view, `albedoValue = 0.5`, 1e-10 tolerance): the albedo is added to the
+    /// cosine inside the field of view and replaces the zero outside it. The
+    /// Sun sweeps about the sensor's x axis as upstream's attitudes do.
+    #[test]
+    fn albedo_is_added_inside_and_outside_the_field_of_view() {
+        let albedo_out = Output::new(crate::messages::AlbedoMsg {
+            albedo_at_instrument: 0.5,
+            ..Default::default()
+        });
+        for step in 0..=36 {
+            let angle = f64::from(step) * 10.0_f64.to_radians();
+            let mut sensor = aligned_sensor();
+            sensor.config.fov_half_angle_rad = std::f64::consts::FRAC_PI_2;
+            sensor.config.max_output = 10.0;
+            sensor.input_albedo_msg.connect(albedo_out.slot());
+            let sun = ASTRONOMICAL_UNIT_M * Vector3::new(0.0, -angle.sin(), angle.cos());
+            let msg = run_with_sun(sensor, sun);
+
+            let cosine = angle.cos();
+            let truth = if cosine >= 0.0 { cosine } else { 0.0 } + 0.5;
+            assert!(
+                (msg.true_value - truth).abs() < 1.0e-10,
+                "{angle}: expected {truth}, got {msg:?}"
+            );
+            assert!((msg.sensed_value - truth).abs() < 1.0e-10, "{msg:?}");
+        }
     }
 
     #[test]

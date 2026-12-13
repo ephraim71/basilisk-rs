@@ -37,7 +37,7 @@ scenario:
 just fetch-assets
 ```
 
-This is a convenience wrapper around three recipes:
+This is a convenience wrapper around three download recipes and a check:
 
 - `just fetch-anise-assets` — SPICE/ANISE kernels into `assets/anise/`
   (`de440s.bsp`, `earth_latest_high_prec.bpc`, `pck11.pca`).
@@ -45,6 +45,9 @@ This is a convenience wrapper around three recipes:
   `assets/gravity/GGM03S.txt`.
 - `just fetch-albedo` — Basilisk's albedo lookup tables (Earth CERES 2018
   all-sky and clear-sky, Mars TES; 1x1, 5x5 and 10x10 deg) into `assets/albedo/`.
+- `just verify-assets` — checks every file against the SHA-256 sums in
+  `assets.sha256` and fails if any differs. `earth_latest_high_prec.bpc` is
+  the one exception: NAIF replaces it every few days, so it has no fixed sum.
 
 The recipes only run `curl`, so if you don't have [`just`](https://github.com/casey/just)
 installed you can fetch each file by hand instead:
@@ -52,26 +55,34 @@ installed you can fetch each file by hand instead:
 ```bash
 # SPICE/ANISE kernels
 mkdir -p assets/anise
-curl --fail --location --progress-bar --output assets/anise/de440s.bsp \
+curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --progress-bar \
+  --output assets/anise/de440s.bsp \
   https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp
-curl --fail --location --progress-bar --output assets/anise/earth_latest_high_prec.bpc \
+curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --progress-bar \
+  --output assets/anise/earth_latest_high_prec.bpc \
   https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/earth_latest_high_prec.bpc
-curl --fail --location --progress-bar --output assets/anise/pck11.pca \
+curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --progress-bar \
+  --output assets/anise/pck11.pca \
   https://public-data.nyxspace.com/anise/v0.4/pck11.pca
 
 # Gravity model
 mkdir -p assets/gravity
-curl --fail --location --progress-bar --output assets/gravity/GGM03S.txt \
-  https://raw.githubusercontent.com/AVSLab/basilisk/develop/supportData/LocalGravData/GGM03S.txt
+curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --progress-bar \
+  --output assets/gravity/GGM03S.txt \
+  https://raw.githubusercontent.com/AVSLab/basilisk/ea95ec4efe6d3e842a26546de653b7505dd054c3/supportData/LocalGravData/GGM03S.txt
 
 # Albedo lookup tables (repeat for each file listed above)
 mkdir -p assets/albedo
-curl --fail --location --progress-bar --output assets/albedo/Earth_ALB_2018_CERES_All_5x5.csv \
+curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --progress-bar \
+  --output assets/albedo/Earth_ALB_2018_CERES_All_5x5.csv \
   https://raw.githubusercontent.com/AVSLab/basilisk/ea95ec4efe6d3e842a26546de653b7505dd054c3/supportData/AlbedoData/Earth_ALB_2018_CERES_All_5x5.csv
 ```
 
-If the `pck11.pca` download fails on a TLS certificate error, retry that one
-command with `--insecure` (the `just` recipe falls back to this automatically).
+Then check the downloads against the recorded checksums:
+
+```bash
+shasum -a 256 --check --strict assets.sha256
+```
 
 ## Basic orbit scenario
 

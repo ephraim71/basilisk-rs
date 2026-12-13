@@ -27,17 +27,21 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
 
-      - uses: taiki-e/install-action@just
+      - uses: taiki-e/install-action@a86ccf9e67438f66f1f6ec60049da2d5d104dff3 # just
+        with:
+          tool: just
 
       - name: Fetch assets
         run: just fetch-assets
 
       - name: Fetch Rust dependencies
-        run: cargo fetch
+        run: cargo fetch --locked
 
       - name: Run tests
         id: tests
@@ -46,7 +50,7 @@ jobs:
           mkdir -p .github/tmp
 
           set +e
-          cargo test --no-fail-fast 2>&1 | tee .github/tmp/cargo-test-output.txt
+          cargo test --locked --no-fail-fast 2>&1 | tee .github/tmp/cargo-test-output.txt
           test_exit_code="${PIPESTATUS[0]}"
           set -e
 
@@ -80,12 +84,12 @@ jobs:
           marker='<!-- basilisk-rs-pr-benchmarks -->'
 
           /usr/bin/time -f '%e' -o .github/tmp/cold-build-seconds.txt \
-            cargo build --release --example scenario_mtb_momentum_management
+            cargo build --locked --release --example scenario_mtb_momentum_management
 
           cargo clean -p basilisk-rs --release
 
           /usr/bin/time -f '%e' -o .github/tmp/warm-build-seconds.txt \
-            cargo build --release --example scenario_mtb_momentum_management
+            cargo build --locked --release --example scenario_mtb_momentum_management
 
           /usr/bin/time -f '%e' -o .github/tmp/run-seconds.txt \
             ./target/release/examples/scenario_mtb_momentum_management \
@@ -175,7 +179,7 @@ jobs:
 
       - name: Post PR comment
         if: ${{ !github.event.pull_request.head.repo.fork }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const fs = require('fs');
